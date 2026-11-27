@@ -694,6 +694,16 @@ endif
 endef
 TARGET_DEVICES += bananapi_bpi-r3-mini
 
+# v25.12.6 release checksum, verified against the signed filogic manifest.
+R4_RELEASE_RESCUE := openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r4-initramfs-recovery.itb
+R4_RELEASE_RESCUE_SHA := 9f696120c84240f541aa5c3f8771541e8ae60ee8789e8553f15fde5abd4940ab
+
+define Build/r4-release-recovery
+	$(TOPDIR)/scripts/download.pl "$(DL_DIR)" "$(R4_RELEASE_RESCUE)" "$(R4_RELEASE_RESCUE_SHA)" "" https://downloads.openwrt.org/releases/25.12.6/targets/mediatek/filogic
+	printf '%s  %s\n' '$(R4_RELEASE_RESCUE_SHA)' '$(DL_DIR)/$(R4_RELEASE_RESCUE)' | sha256sum -c -
+	cat "$(DL_DIR)/$(R4_RELEASE_RESCUE)" >> "$@"
+endef
+
 define Device/bananapi_bpi-r4-common
   DEVICE_VENDOR := Bananapi
   DEVICE_DTS_DIR := $(DTS_DIR)/
@@ -721,7 +731,7 @@ define Device/bananapi_bpi-r4-common
 				   pad-to 6656k | mt7988-bl31-uboot $$(DEVICE_NAME)-sdmmc |\
 				$(if $(CONFIG_TARGET_ROOTFS_INITRAMFS),\
 				   pad-to 12M | append-image-stage initramfs-recovery.itb | check-size 44m |\
-				) \
+				,$(if $(1),pad-to 12M | $(1) | check-size 44m |)) \
 				   pad-to 44M | mt7988-bl2 spim-nand-ubi-comb |\
 				   pad-to 45M | mt7988-bl31-uboot $$(DEVICE_NAME)-snand |\
 				   pad-to 51M | mt7988-bl2 emmc-comb |\
@@ -743,7 +753,7 @@ define Device/bananapi_bpi-r4
   DEVICE_MODEL := BPi-R4
   DEVICE_DTS := mt7988a-bananapi-bpi-r4
   DEVICE_DTS_CONFIG := config-mt7988a-bananapi-bpi-r4
-  $(call Device/bananapi_bpi-r4-common)
+  $(call Device/bananapi_bpi-r4-common,r4-release-recovery)
 endef
 TARGET_DEVICES += bananapi_bpi-r4
 
