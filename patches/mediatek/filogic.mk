@@ -726,7 +726,7 @@ define Device/bananapi_bpi-r4-common
 				   pad-to 45M | mt7988-bl31-uboot $$(DEVICE_NAME)-snand |\
 				   pad-to 51M | mt7988-bl2 emmc-comb |\
 				   pad-to 52M | mt7988-bl31-uboot $$(DEVICE_NAME)-emmc |\
-				   pad-to 56M | mt798x-gpt emmc |\
+				   pad-to 56M | mt798x-gpt emmc-ab |\
 				$(if $(CONFIG_TARGET_ROOTFS_SQUASHFS),\
 				   pad-to 64M | append-image squashfs-sysupgrade.itb | check-size |\
 				   pad-to $(shell expr 64 + $(CONFIG_TARGET_ROOTFS_PARTSIZE))M | append-image squashfs-sysupgrade.itb | check-size |\
