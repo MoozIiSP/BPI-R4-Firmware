@@ -1,0 +1,28 @@
+#!/bin/sh
+# 生成 /etc/dnsmasq.d/china.conf：国内域名 -> 国内 DNS 直查
+# 由 cron 每天跑一次；首次开机网络未就绪时失败是正常的
+
+OUT=/etc/dnsmasq.d/china.conf
+DNS1=223.5.5.5
+DNS2=119.29.29.29
+SRC="https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/master/accelerated-domains.china.conf"
+
+TMP=$(mktemp) || exit 1
+
+fetch() {
+	command -v curl >/dev/null 2>&1 && curl -fsSL --connect-timeout 8 -m 60 "$1" -o "$TMP" && return 0
+	command -v wget >/dev/null 2>&1 && wget -q -T 8 -O "$TMP" "$1" && return 0
+	return 1
+}
+
+fetch "$SRC" || { logger -t dns-china-list "fetch failed, keep existing list"; rm -f "$TMP"; exit 0; }
+[ -s "$TMP" ] || { logger -t dns-china-list "empty download, keep existing"; rm -f "$TMP"; exit 0; }
+
+# 统一指向我们选定的国内 DNS
+sed "s|^server=/\(.*\)/.*|server=/\1/${DNS1}|" "$TMP" > "$OUT.new"
+grep -q '^server=/' "$OUT.new" || { logger -t dns-china-list "no entries, abort"; rm -f "$TMP" "$OUT.new"; exit 0; }
+
+mv "$OUT.new" "$OUT"
+rm -f "$TMP"
+logger -t dns-china-list "china list updated: $(wc -l < "$OUT") entries (${DNS1})"
+/etc/init.d/dnsmasq reload >/dev/null 2>&1 || true

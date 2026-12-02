@@ -72,9 +72,7 @@ define Build/mt798x-gpt
 				-N install	-r	-p 20M@44M \
 		) \
 		$(if $(and $(findstring sdmmc,$1),$(findstring ab,$1)), \
-			-t 0x2e -N production		-p $(CONFIG_TARGET_ROOTFS_PARTSIZE)M@64M \
-			-t 0x2e -N production_b	-p $(CONFIG_TARGET_ROOTFS_PARTSIZE)M@$(shell expr 64 + $(CONFIG_TARGET_ROOTFS_PARTSIZE))M \
-			-t 0x2e -N data		-p 64M@$(shell expr 64 + 2 \* $(CONFIG_TARGET_ROOTFS_PARTSIZE))M \
+			-t 0x2e -N production		-p 512M@64M \
 		) \
 		$(if $(and $(findstring sdmmc,$1),$(findstring ab,$1)),,\
 			$(if $(findstring sdmmc,$1),\
@@ -704,6 +702,10 @@ define Build/r4-release-recovery
 	cat "$(DL_DIR)/$(R4_RELEASE_RESCUE)" >> "$@"
 endef
 
+define Build/r4-seed-installer
+	python3 "$(TOPDIR)/../build/seed-r4-installer.py" "$@" "$(STAGING_DIR_HOST)/bin/mkenvimage" "$(TOPDIR)/../bl-mt798x-dhcpd/uboot-mtk-20250711"
+endef
+
 define Device/bananapi_bpi-r4-common
   DEVICE_VENDOR := Bananapi
   DEVICE_DTS_DIR := $(DTS_DIR)/
@@ -738,11 +740,11 @@ define Device/bananapi_bpi-r4-common
 				   pad-to 52M | mt7988-bl31-uboot $$(DEVICE_NAME)-emmc |\
 				   pad-to 56M | mt798x-gpt emmc-ab |\
 				$(if $(CONFIG_TARGET_ROOTFS_SQUASHFS),\
-				   pad-to 64M | append-image squashfs-sysupgrade.itb | check-size |\
-				   pad-to $(shell expr 64 + $(CONFIG_TARGET_ROOTFS_PARTSIZE))M | append-image squashfs-sysupgrade.itb | check-size |\
+				   pad-to 64M | append-image squashfs-sysupgrade.itb | check-size 512m |\
+				   pad-to 576M |\
 				) \
-				  gzip
-  IMAGE_SIZE := $$(shell expr 64 + 2 \* $$(CONFIG_TARGET_ROOTFS_PARTSIZE) + 64)m
+				  $(if $(2),$(2) | )gzip
+  IMAGE_SIZE := 576m
   KERNEL			:= kernel-bin | gzip
   KERNEL_INITRAMFS := kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 64k
@@ -753,7 +755,7 @@ define Device/bananapi_bpi-r4
   DEVICE_MODEL := BPi-R4
   DEVICE_DTS := mt7988a-bananapi-bpi-r4
   DEVICE_DTS_CONFIG := config-mt7988a-bananapi-bpi-r4
-  $(call Device/bananapi_bpi-r4-common,r4-release-recovery)
+  $(call Device/bananapi_bpi-r4-common,r4-release-recovery,r4-seed-installer)
 endef
 TARGET_DEVICES += bananapi_bpi-r4
 

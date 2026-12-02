@@ -145,6 +145,8 @@ patch_custom_uboot_bpi_r4_compat() {
 # ===========================================================================
 echo "[PREP] === Section 1: Feed configuration ==="
 
+if [ "$VARIANT" = lan ]; then cp ../seed/lan.feeds.conf feeds.conf; fi
+
 rewrite_feeds() {
   local pkg_src="$1" luci_src="$2" routing_src="$3" telephony_src="$4"
   for feed_file in feeds.conf feeds.conf.default; do
@@ -334,17 +336,21 @@ if [ -d "../bl-mt798x-dhcpd" ]; then
     "../bl-mt798x-dhcpd/atf-20260123" \
     "./package/boot/arm-trusted-firmware-mediatek" "ATF"; then
     atf_custom_applied=1
-  elif configure_package_use_source_dir \
-    "./package/boot/arm-trusted-firmware-mediatek" \
-    "../bl-mt798x-dhcpd/atf-20260123" "ATF"; then
+  elif [ -d "../bl-mt798x-dhcpd/atf-20260123" ] && [ -f "./package/boot/arm-trusted-firmware-mediatek/Makefile" ]; then
+    sed_in_place -e '/^USE_SOURCE_DIR:=/d' \
+      -e 's|^include $(INCLUDE_DIR)/package.mk$|include $(TOPDIR)/../build/local-atf.mk|' \
+      "./package/boot/arm-trusted-firmware-mediatek/Makefile"
     atf_custom_applied=1
   fi
 
-  replace_with_custom_package_wrapper \
+  if ! replace_with_custom_package_wrapper \
     "../bl-mt798x-dhcpd/uboot-mtk-20250711" \
-    "./package/boot/uboot-mediatek" "U-Boot" || configure_package_use_source_dir \
-    "./package/boot/uboot-mediatek" \
-    "../bl-mt798x-dhcpd/uboot-mtk-20250711" "U-Boot" || true
+    "./package/boot/uboot-mediatek" "U-Boot"; then
+    sed_in_place -e '/^USE_SOURCE_DIR:=/d' \
+      -e 's|^include $(INCLUDE_DIR)/package.mk$|include $(TOPDIR)/../build/local-uboot.mk|' \
+      ./package/boot/uboot-mediatek/Makefile
+    grep -qF 'include $(TOPDIR)/../build/local-uboot.mk' ./package/boot/uboot-mediatek/Makefile
+  fi
 
   # GPT injection
   if [ "$atf_custom_applied" -eq 1 ] && [ -n "${BPI_R4_GPT_LAYOUT:-}" ] && [ -f "../patches/gpt/$BPI_R4_GPT_LAYOUT" ]; then
@@ -515,8 +521,6 @@ LRNG
   rm -rf ./feeds/luci/collections/luci-lib-docker 2>/dev/null || true
   cp -rf ../docker_lib/collections/luci-lib-docker ./feeds/luci/collections/luci-lib-docker 2>/dev/null || true
   patch -p1 < ../patches/packages/odhcp6c/1002-odhcp6c-support-dhcpv6-hotplug.patch 2>/dev/null || true
-  rm -rf ./package/network/services/odhcpd; cp -rf ../openwrt_ma/package/network/services/odhcpd ./package/network/services/odhcpd 2>/dev/null || true
-  rm -rf ./package/network/ipv6/odhcp6c; cp -rf ../openwrt_ma/package/network/ipv6/odhcp6c ./package/network/ipv6/odhcp6c 2>/dev/null || true
 
   echo "[PREP] === Section 10: TEO CPU idle scheduler ==="
   cat >> ./target/linux/mediatek/filogic/config-6.12 <<'TEO'
@@ -553,10 +557,14 @@ if [ -d ../patches/mediatek ]; then
   fi
 fi
 
+# Restore board packages and per-variant U-Boot wrapper from the tested tree.
+cp -a ../patches/r4-build-overlay/. ./
+
 # Final: Rootfs overlay + cleanup
 # ===========================================================================
 echo "[PREP] === Rootfs overlay ==="
-cp -rf ../patches/files ./files
+mkdir -p files
+cp -a ../patches/files/. files/
 
 find ./ -name '*.orig' -delete
 find ./ -name '*.rej' -delete

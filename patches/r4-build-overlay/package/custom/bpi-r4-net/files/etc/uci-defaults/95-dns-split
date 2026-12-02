@@ -1,0 +1,40 @@
+#!/bin/sh
+# dnsmasq = LAN 唯一解析器；国内走真实 A/AAAA，其余交给 mihomo(fake-ip)
+# 只在首次开机跑一次
+
+[ -x /sbin/uci ] || exit 0
+
+# nikki 的 mihomo DNS 监听在 1053（dns_listen '[::]:1053'）
+MIHOMO_DNS="127.0.0.1#1053"
+
+uci -q set dhcp.@dnsmasq[0].noresolv='1'          # 忽略 WAN 下发的 DNS
+uci -q set dhcp.@dnsmasq[0].confdir='/etc/dnsmasq.d'
+uci -q set dhcp.@dnsmasq[0].rebind_protection='0' # fake-ip 是 198.18/16，会被当成 rebind
+
+# 清空旧 server，避免重复叠加
+while uci -q delete dhcp.@dnsmasq[0].server; do :; done
+
+# 自有域名 -> 本机权威（split-horizon 内网侧）
+# 把下面两行取消注释并填上真实值即可生效
+#uci add_list dhcp.@dnsmasq[0].server='/你的内网域名/192.168.1.1'
+# 懒猫 coredns
+#uci add_list dhcp.@dnsmasq[0].server='/懒猫域名/懒猫DNS_IP'
+
+# 其余全部 -> mihomo
+uci add_list dhcp.@dnsmasq[0].server="$MIHOMO_DNS"
+
+# 国内域名列表：开机后异步拉取，缺失时全部走 mihomo（仍然可用）
+mkdir -p /etc/dnsmasq.d
+[ -f /etc/dnsmasq.d/china.conf ] || : > /etc/dnsmasq.d/china.conf
+
+uci -q commit dhcp
+exit 0
+
+# 每天 04:17 刷新国内域名列表（首次开机网络没起来时下次会自动补）
+mkdir -p /etc/crontabs
+if [ -f /etc/crontabs/root ] || mkdir -p /etc/crontabs; then
+	: >> /etc/crontabs/root
+	grep -q 'dns-china-list' /etc/crontabs/root 2>/dev/null || \
+		echo '17 4 * * * /usr/sbin/dns-china-list' >> /etc/crontabs/root
+fi
+/etc/init.d/cron restart >/dev/null 2>&1 || true

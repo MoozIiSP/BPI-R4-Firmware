@@ -1,5 +1,6 @@
 REQUIRE_IMAGE_METADATA=1
-RAMFS_COPY_BIN='fitblk fit_check_sign'
+RAMFS_COPY_BIN='fitblk fit_check_sign parted'
+RAMFS_COPY_DATA='/lib/upgrade/fit.sh /lib/upgrade/emmc.sh'
 
 asus_initial_setup()
 {
@@ -114,7 +115,7 @@ xiaomi_initial_setup()
 ab_part_dev() {
 	local want="$1" disk base n
 	base="${2%p*}"
-	n="$(parted -ms "$base" unit s print 2>/dev/null | awk -F: -v w="$want" '$7==w {print $1; exit}')"
+	n="$(parted -ms "$base" unit s print 2>/dev/null | awk -F: -v w="$want" '$6==w {print $1; exit}')"
 	[ -n "$n" ] || return 1
 	echo "${base}p${n}"
 }
@@ -131,6 +132,8 @@ ab_other_dev() {
 }
 
 ab_do_upgrade() {
+	. /lib/upgrade/fit.sh
+	. /lib/upgrade/emmc.sh
 	export_fitblk_bootdev
 	[ -n "$EMMC_KERN_DEV" ] || {
 		echo "A/B: cannot determine active slot device"

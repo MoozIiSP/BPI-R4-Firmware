@@ -37,21 +37,8 @@ clone_repo() {
   git clone -b "$branch_name" --depth 1 "$repo_url" "$target_dir"
 }
 
-# --- Resolve OpenWrt 25.12 release tag ---------------------------------------
-resolve_openwrt_tag() {
-  local tag
-  tag="$(curl -fsSL https://api.github.com/repos/openwrt/openwrt/tags \
-    | jq -r '.[].name' \
-    | grep -E '^v25\.12' \
-    | head -n 1)"
-  if [ -z "$tag" ]; then
-    echo "[CLONE] ERROR: Could not resolve OpenWrt v25.12 tag" >&2
-    exit 1
-  fi
-  echo "$tag"
-}
-
-OPENWRT_TAG="$(resolve_openwrt_tag)"
+# Frozen for the tested filogic recipe and recovery checksum.
+OPENWRT_TAG=v25.12.6
 echo "[CLONE] Resolved OpenWrt release: $OPENWRT_TAG"
 
 # --- Repository URLs ---------------------------------------------------------
@@ -66,6 +53,19 @@ OPENWRT_ADD_REPO="https://github.com/QiuSimons/OpenWrt-Add.git"
 DOCKERMAN_REPO="https://github.com/lisaac/luci-app-dockerman"
 DOCKER_LIB_REPO="https://github.com/lisaac/luci-lib-docker"
 LUCI_THEME_DESIGN_REPO="https://github.com/SAENE/luci-theme-design"
+
+clone_r4_bootloader() {
+  local dir=bl-mt798x-dhcpd rev=a4d4b2b668fb08251e6f0aa2a8d603ebab80bcc8
+  if [ -e "$dir" ]; then
+    [ "$(git -C "$dir" rev-parse HEAD)" = "$rev" ] || {
+      echo "[CLONE] Existing bootloader is not at $rev; leaving checkout untouched" >&2
+      return 1
+    }
+  else
+    git init -q "$dir" && git -C "$dir" remote add origin "$BOOTLOADER_REPO" &&
+      git -C "$dir" fetch --depth=1 origin "$rev" && git -C "$dir" checkout -q --detach "$rev"
+  fi
+}
 
 # --- Clone logic -------------------------------------------------------------
 if [ "$VARIANT" = "minimal" ]; then
@@ -85,8 +85,8 @@ if [ "$VARIANT" = "minimal" ]; then
     rm -rf openwrt
     clone_repo "$OPENWRT_REPO" "$OPENWRT_TAG" openwrt &
     clone_repo "$OPENWRT_REPO" "openwrt-25.12" openwrt_snap &
-    clone_repo "$BOOTLOADER_REPO" "master" bl-mt798x-dhcpd &
     wait
+    clone_r4_bootloader
 
     # 3. Restore caches
     for dir in dl staging_dir build_dir; do
@@ -98,7 +98,7 @@ if [ "$VARIANT" = "minimal" ]; then
   else
     echo "[CLONE] OpenWrt source already present."
     clone_repo "$OPENWRT_REPO" "openwrt-25.12" openwrt_snap
-    clone_repo "$BOOTLOADER_REPO" "master" bl-mt798x-dhcpd
+    clone_r4_bootloader
   fi
 
   # Setup base package structure
@@ -117,7 +117,7 @@ else
   # Full: clone everything
   clone_repo "$OPENWRT_REPO" "$OPENWRT_TAG" openwrt
   clone_repo "$OPENWRT_REPO" "openwrt-25.12" openwrt_snap
-  clone_repo "$BOOTLOADER_REPO" "master" bl-mt798x-dhcpd
+  clone_r4_bootloader
 
   # Third-party repos
   clone_repo "$LEDE_REPO" "master" lede &

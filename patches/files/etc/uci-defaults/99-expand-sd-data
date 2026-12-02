@@ -21,8 +21,9 @@ cleanup() {
 command -v parted >/dev/null 2>&1 || { log "parted not found, skipping auto-expand"; cleanup; }
 command -v block >/dev/null 2>&1 || { log "block utility not found, skipping auto-expand"; cleanup; }
 
-PARTNUM="$(ls /sys/class/block/mmcblk0/ 2>/dev/null | sed -n 's/^mmcblk0p//p' | sort -n | tail -1)"
-[ -n "$PARTNUM" ] || { log "no partition found on SD"; cleanup; }
+# 只处理名为 data 的分区；A/B 槽（production / production_b）绝不触碰
+PARTNUM="$(parted -ms "$DISK" unit s print 2>/dev/null | awk -F: '$7=="data" {print $1; exit}')"
+[ -n "$PARTNUM" ] || { log "no 'data' partition found on SD, nothing to expand"; cleanup; }
 PART="${DISK}p${PARTNUM}"
 [ -b "$PART" ] || { log "target partition $PART not found"; cleanup; }
 
@@ -59,8 +60,29 @@ if [ "$FS_TYPE" = "ext4" ] || [ "$FS_TYPE" = "ext3" ] || [ "$FS_TYPE" = "ext2" ]
     else
         log "e2fsprogs tools missing, only partition table was expanded"
     fi
+elif [ -z "$FS_TYPE" ]; then
+    if command -v mkfs.ext4 >/dev/null 2>&1; then
+        log "no filesystem on $PART, creating ext4"
+        mkfs.ext4 -q -L data "$PART" || log "mkfs.ext4 failed"
+    else
+        log "mkfs.ext4 missing, cannot format $PART"
+    fi
 else
     log "filesystem on $PART is '$FS_TYPE'; skipped filesystem resize"
+fi
+
+# 把 data 挂到 /mnt/data（幂等）
+if [ -b "$PART" ]; then
+    UUID="$(block info "$PART" 2>/dev/null | sed -n 's/.*UUID="\([^"]*\)".*/\1/p')"
+    if [ -n "$UUID" ] && [ -z "$(uci -q show fstab | grep -c "$UUID")" ]; then
+        uci -q add fstab mount >/dev/null 2>&1
+        uci -q set fstab.@mount[-1].uuid="$UUID" 2>/dev/null
+        uci -q set fstab.@mount[-1].target='/mnt/data' 2>/dev/null
+        uci -q set fstab.@mount[-1].enabled='1' 2>/dev/null
+        uci -q commit fstab 2>/dev/null
+        mkdir -p /mnt/data
+        log "data partition ($UUID) registered to mount at /mnt/data"
+    fi
 fi
 
 cleanup

@@ -100,7 +100,8 @@ sed_in_place \
 
 # --- Rootfs overlay ---
 echo "[TARGET] Copying rootfs overlay"
-cp -rf ../patches/files ./files
+mkdir -p files
+cp -a ../patches/files/. files/
 
 # --- Cleanup ---
 find ./ -name '*.orig' -delete
